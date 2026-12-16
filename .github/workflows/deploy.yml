@@ -37,12 +37,33 @@ jobs:
         uses: azure/cli@v2
         with:
           inlineScript: |
+            set -euo pipefail
+
+            if [ -z "$AZURE_STORAGE_CONNECTION_STRING" ]; then
+              echo "Missing AZURE_STORAGE_CONNECTION_STRING repository/environment secret"
+              exit 1
+            fi
+
             az storage blob upload-batch \
-              --account-name "$ACCOUNT_NAME" \
-              --account-key "$ACCOUNT_KEY" \
+              --connection-string "$AZURE_STORAGE_CONNECTION_STRING" \
               --destination '$web' \
               --source dist \
               --overwrite
+
+            blob_names=$(az storage blob list \
+              --connection-string "$AZURE_STORAGE_CONNECTION_STRING" \
+              --container-name '$web' \
+              --query '[].name' \
+              --output tsv)
+
+            while IFS= read -r blob; do
+              if [ -n "$blob" ] && [ ! -f "dist/$blob" ]; then
+                az storage blob delete \
+                  --connection-string "$AZURE_STORAGE_CONNECTION_STRING" \
+                  --container-name '$web' \
+                  --name "$blob" \
+                  --only-show-errors
+              fi
+            done <<< "$blob_names"
         env:
-          ACCOUNT_NAME: ${{ secrets.AZURE_STORAGE_ACCOUNT_NAME }}
-          ACCOUNT_KEY: ${{ secrets.AZURE_STORAGE_ACCOUNT_KEY }}
+          AZURE_STORAGE_CONNECTION_STRING: ${{ secrets.AZURE_STORAGE_CONNECTION_STRING }}
